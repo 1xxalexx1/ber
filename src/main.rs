@@ -3,16 +3,17 @@ use ratatui::layout::{Constraint, Direction, Layout};
 use ratatui::widgets::{Block, Borders, Paragraph};
 use ratatui::{DefaultTerminal, Frame};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use tokio::runtime::Runtime;
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "lowercase")]
 enum Roles {
     User,
     Assistant,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Clone)]
 struct Message {
     role: Roles,
     content: String,
@@ -73,23 +74,30 @@ fn app(terminal: &mut DefaultTerminal) -> Result<(), Box<dyn std::error::Error>>
                     let runtime = Runtime::new().unwrap();
                     let handle = runtime.handle();
 
-                    // result unused for now - TODO: if stays unused add _
-                    let result: Result<std::string::String, Box<dyn std::error::Error>> = handle
-                        .block_on(async {
-                            let response_body = reqwest::Client::new()
+                    let result: Result<Value, Box<dyn std::error::Error>> =
+                        handle.block_on(async {
+                            let response_body: Value = reqwest::Client::new()
                                 .post("https://openrouter.ai/api/v1/chat/completions")
                                 .bearer_auth(api_key.clone()?)
                                 .json(&payload)
                                 .send()
                                 .await?
-                                .text()
+                                .json()
                                 .await?;
-
-                            // TODO: get the response in the tui and filter by just the message content
-                            println!("{}", response_body);
 
                             Ok(response_body)
                         });
+
+                    let unwrapper_res = result?;
+                    let pure_message = unwrapper_res["choices"][0]["message"]["content"].as_str();
+
+                    app.messages.push(Message {
+                        role: Roles::Assistant,
+                        content: match pure_message {
+                            Some(unwrapped) => String::from(unwrapped),
+                            None => String::from("An error has occured. Try again later."),
+                        },
+                    });
                 }
                 event::KeyCode::Esc => {
                     break Ok(());
@@ -109,9 +117,11 @@ fn render(frame: &mut Frame, app: &App) {
     frame.render_widget(
         Paragraph::new(
             app.messages
-                .last()
-                .map(|m| m.content.as_str())
-                .unwrap_or(""),
+                .clone()
+                .into_iter()
+                .map(|m| m.content)
+                .collect::<Vec<_>>()
+                .join("\n"),
         ),
         layout[0],
     );
