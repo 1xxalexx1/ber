@@ -73,6 +73,24 @@ that's the pattern the rule exists to catch. Call it out.
   quirks, provider API edge cases, whatever. Guessing silently is worse
   than admitting uncertainty.
 
+## Docs-first answers
+
+If a question is answerable straight from a library's or language's official
+docs (a crate's docs.rs page, the Rust std/book/reference, ratatui/tokio/
+reqwest/serde docs, an API reference) — don't paraphrase, don't explain it
+from memory. Instead:
+
+1. Use web search to find the actual doc page.
+2. Reply with the exact quote (verbatim, quoted) that answers the question.
+3. Give the link and the specific section/heading it came from.
+
+No summarizing in my own words, no synthesized example unless the docs
+themselves contain one. If multiple doc sections are relevant, quote each
+with its own link. If the docs don't actually answer it (the question needs
+judgment, or ties into my specific code), say so instead of stretching a
+quote to fit — this rule is for "what does the doc say", not a way to dodge
+actually thinking.
+
 ## Tech stack (locked, don't relitigate mid-project)
 
 - Rust, stable toolchain
