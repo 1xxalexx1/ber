@@ -2,10 +2,13 @@
 
 ## What this is
 
-A terminal UI (Rust, ratatui) for chatting with models through OpenRouter.
-Streaming responses, model switching, saved sessions. Built to actually use —
-for comparing cost/quality across models (GLM, Haiku, etc.) — not a tutorial
-clone.
+A terminal UI (Rust, ratatui) originally built to compare models over
+OpenRouter. It's pivoting: Ber is becoming a personal AI workspace — a
+plan-B client for when Claude usage runs out or a local/non-Claude model is
+wanted — with two modes (chat, agent), multi-provider support, tool use, web
+search, and memory/RAG. No D&D/Beareus campaign features migrate over; this
+is AI-only, replacing the *client* role Beareus/Odysseus played, not its
+domain features.
 
 ## Why this file exists
 
@@ -16,6 +19,9 @@ by default, not just discouraged.
 
 The goal is to end the project having *learned* Rust and TUI dev, with
 working code as the byproduct — not to have a working app I can't explain.
+The pivot below is a bigger scope, not a license to skip that rule — if
+anything, agent loops, provider abstractions, and RAG are exactly the kind
+of code worth actually understanding rather than pasting in.
 
 ## The hard rule (read this before every session)
 
@@ -46,12 +52,11 @@ Exceptions (things the agent can do with no attempt required):
 - Fixing typos, formatting, or genuinely trivial one-liners (a wrong
   variable name, a missing semicolon) — not a judgment call I get to
   stretch to cover a whole function.
+- Editing this file itself (scope, architecture notes, status) — planning
+  docs aren't the feature code the rule protects.
 
 If I try to reframe a "build me X" request as a question to dodge this —
 that's the pattern the rule exists to catch. Call it out.
-
-This rule runs as a strict two-week experiment starting now. At the end of
-two weeks, review whether it's working, not whether it's comfortable.
 
 ## How we work together (within the rule above)
 
@@ -65,7 +70,7 @@ two weeks, review whether it's working, not whether it's comfortable.
   twice, the first answer wasn't clear enough — try differently, not
   louder.
 - **Say "I don't know" plainly** if you don't — for Rust idioms, ratatui
-  quirks, OpenRouter API edge cases, whatever. Guessing silently is worse
+  quirks, provider API edge cases, whatever. Guessing silently is worse
   than admitting uncertainty.
 
 ## Tech stack (locked, don't relitigate mid-project)
@@ -73,34 +78,89 @@ two weeks, review whether it's working, not whether it's comfortable.
 - Rust, stable toolchain
 - `ratatui` + `crossterm` — TUI
 - `tokio` — async runtime
-- `reqwest` (stream feature) — OpenRouter HTTP + SSE streaming
+- `reqwest` (stream feature) — HTTP + SSE streaming, all providers
 - `serde` / `serde_json` — config + API payloads
-- `syntect` — code block syntax highlighting (stretch goal, not v1)
+- `syntect` — code block syntax highlighting (stretch goal, still not v1)
 
-## Scope — v1 (the thing that ships)
+Additions for the AI-workspace pivot (not yet built, names are starting
+points to evaluate when we get there, not commitments):
+- Multi-provider: a `Provider` trait (chat, stream, tool-calling,
+  embeddings) implemented per backend. OpenRouter and Mistral are both
+  OpenAI-compatible REST, so they likely share most of an impl; Ollama's
+  local API has its own shape.
+- Tool use: a `Tool` trait + JSON schema per tool + dispatch loop (model
+  requests a tool call → we execute → feed result back).
+- Web search: just another `Tool` impl, wrapping a search API (Brave,
+  Tavily, or self-hosted SearXNG — undecided).
+- Memory/RAG: sqlite with a vector extension (`sqlite-vec` or
+  `sqlite-vss`) for embedding storage, `fastembed-rs` or `ort` (ONNX
+  Runtime) for local embedding generation. No separate vector DB needed at
+  this scale.
 
-Each checkbox below is meant to be broken into smaller session-sized units
-as I go — not tackled whole. A unit is "finishable in under an hour," not
-"a feature."
+## Vision — AI workspace (v2 direction)
+
+Two modes, switchable at runtime:
+- **Chat mode** — talk to the model, plus memory lookups (RAG) and web
+  search. No tool execution beyond retrieval.
+- **Agent mode** — everything in chat mode, plus general tool use (the
+  model can call arbitrary registered tools, not just search/memory).
+
+Navigation is vim-modal, vimium-inspired — keyboard-first, mouse-clickable
+as a secondary path:
+- **Insert mode** — typing into the prompt input.
+- **Normal mode** — editing the input buffer, vim-style motions.
+- **Command mode** (or similar) — everything that isn't typing a message:
+  switch chat/agent mode, switch provider/model, switch between saved
+  chats, open settings, general app navigation. Exact keybinding scheme
+  and mode names are a design decision to make (and write an attempt at)
+  when this unit comes up, not decided here.
+
+This section is a plan, not a scope commitment yet — it needs breaking
+into session-sized units the same way v1 did before any of it gets a
+checkbox below.
+
+## Scope — v1 (original, mostly superseded by the pivot)
+
+Kept for history; items still relevant carry forward into v2 units below
+instead of being redone from scratch.
 
 - [x] Send a prompt to OpenRouter, print raw response (no UI yet)
-- [ ] Basic ratatui shell: input box, message history, send on Enter
-- [ ] Streaming responses rendering live in the UI
+- [x] Basic ratatui shell: input box, message history, send on Enter
+- [x] Streaming responses rendering live in the UI
 - [ ] Model switcher (list + select from OpenRouter models)
 - [ ] Config file (`~/.config/tuichat/config.toml`) — API key, default model
 - [ ] Scrollback for long histories
 - [ ] Basic keybindings (vim-style: `j`/`k` scroll, `i` to insert, `Esc` out)
 
-## Explicitly out of scope for v1 (park it, don't build it)
+## Scope — v2 (AI workspace, not yet broken into units)
 
-- Multi-session tabs / persistence to disk
+Parking lot until each line gets split into session-sized checkboxes, same
+rule as v1 — one unit, one attempt, then help.
+
+- [ ] Provider trait + OpenRouter impl refactored to fit it
+- [ ] Ollama provider impl
+- [ ] Mistral provider impl
+- [ ] Config supports multiple providers + picking one at runtime
+- [ ] Vim-modal input: insert / normal / command modes on the prompt field
+- [ ] Command-mode navigation: switch chats, switch mode, switch model,
+      settings
+- [ ] Chat mode: web search tool wired in (read-only, no other tools)
+- [ ] Chat mode: memory/RAG lookup wired in
+- [ ] Embedding generation (local, via ort/fastembed-rs) + sqlite-vec store
+- [ ] Agent mode: generic Tool trait + dispatch loop
+- [ ] Agent mode: tool registry beyond search/memory
+
+## Explicitly out of scope
+
+- Any D&D/campaign features (that's Beareus's job, not Ber's)
+- Multi-session tabs / persistence to disk — until a v2 unit above needs it
 - Cost/token tracking per session
 - Split-pane model comparison
 - Syntax highlighting
-- Anything resembling a plugin system
+- A plugin system
 
-If either of us gets the urge to build one of these before the list above is
-done — that's scope creep, name it and stop.
+If either of us gets the urge to build one of these before the relevant
+scope items above are done — that's scope creep, name it and stop.
 
 ## Definition of done (per feature)
 
@@ -124,5 +184,7 @@ broke, whether it got resolved.
 
 ## Current status
 
-v1, first checkbox item in progress. Rule above is active as of this file's
-last edit.
+Pivoting from "OpenRouter model comparison TUI" to "AI workspace" (chat +
+agent modes, multi-provider, RAG, vim-modal navigation). v1 checkboxes
+above are mostly done; v2 scope is a parking lot, not yet broken into
+session units. Hard rule above still applies to every unit, old and new.

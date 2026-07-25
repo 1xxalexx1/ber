@@ -57,12 +57,7 @@ fn app(terminal: &mut DefaultTerminal) -> Result<(), Box<dyn std::error::Error>>
 
                     let payload = serde_json::json!({
                         "model": app.model,
-                        "messages": [
-                            {
-                                "role": "user",
-                                "content": app.input
-                            }
-                        ]
+                        "messages":  app.messages,
                     });
 
                     app.input = String::from("");
