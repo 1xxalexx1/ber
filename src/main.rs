@@ -1,6 +1,6 @@
 use crossterm::event::{self, Event};
 use ratatui::layout::{Constraint, Direction, Layout};
-use ratatui::widgets::{Block, Borders, Paragraph};
+use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
 use ratatui::{DefaultTerminal, Frame};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -117,11 +117,14 @@ fn render(frame: &mut Frame, app: &App) {
                 .map(|m| m.content)
                 .collect::<Vec<_>>()
                 .join("\n"),
-        ),
+        )
+        .wrap(Wrap { trim: true }),
         layout[0],
     );
     frame.render_widget(
-        Paragraph::new(app.input.as_str()).block(Block::new().borders(Borders::ALL)),
+        Paragraph::new(app.input.as_str())
+            .block(Block::new().borders(Borders::ALL))
+            .wrap(Wrap { trim: true }),
         layout[1],
     );
 }
