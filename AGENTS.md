@@ -145,6 +145,9 @@ instead of being redone from scratch.
 - [x] Send a prompt to OpenRouter, print raw response (no UI yet)
 - [x] Basic ratatui shell: input box, message history, send on Enter
 - [x] Streaming responses rendering live in the UI
+- [ ] Basic styling: borders + `Paragraph::wrap` so long lines don't spill
+      off-screen unreadable (separate from scrollback below, which handles
+      overflow that doesn't fit vertically)
 - [ ] Model switcher (list + select from OpenRouter models)
 - [ ] Config file (`~/.config/tuichat/config.toml`) — API key, default model
 - [ ] Scrollback for long histories
