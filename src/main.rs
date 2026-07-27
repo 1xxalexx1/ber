@@ -4,6 +4,8 @@ use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
 use ratatui::{DefaultTerminal, Frame};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::result;
+use std::str::RSplit;
 use tokio::runtime::Runtime;
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -114,7 +116,20 @@ fn render(frame: &mut Frame, app: &App) {
             app.messages
                 .clone()
                 .into_iter()
-                .map(|m| m.content)
+                .map(|m| {
+                    let label = match m.role {
+                        Roles::User => "You",
+                        Roles::Assistant => {
+                            let rsplit_provider = app.model.rsplit_once('/');
+                            match rsplit_provider {
+                                Some((_provider, model_name)) => model_name,
+                                None => app.model.as_str(),
+                            }
+                        }
+                    };
+
+                    format!("{}: {}", label, m.content)
+                })
                 .collect::<Vec<_>>()
                 .join("\n"),
         )
