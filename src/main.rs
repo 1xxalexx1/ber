@@ -4,8 +4,6 @@ use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
 use ratatui::{DefaultTerminal, Frame};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::result;
-use std::str::RSplit;
 use tokio::runtime::Runtime;
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -114,8 +112,7 @@ fn render(frame: &mut Frame, app: &App) {
     frame.render_widget(
         Paragraph::new(
             app.messages
-                .clone()
-                .into_iter()
+                .iter()
                 .map(|m| {
                     let label = match m.role {
                         Roles::User => "You",
