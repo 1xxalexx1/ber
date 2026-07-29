@@ -48,7 +48,9 @@ Exceptions (things the agent can do with no attempt required):
 - Reviewing code I've already written for bugs or style, without rewriting
   it wholesale.
 - Answering a narrow, specific stuck-point question ("why does this borrow
-  checker error happen here") — but the *fix* still routes through step 3.
+  checker error happen here") — but the *fix* still routes through step 3,
+  and per the Debugging section below, even the explanation starts as a
+  hint, not the full answer.
 - Fixing typos, formatting, or genuinely trivial one-liners (a wrong
   variable name, a missing semicolon) — not a judgment call I get to
   stretch to cover a whole function.
@@ -72,6 +74,40 @@ that's the pattern the rule exists to catch. Call it out.
 - **Say "I don't know" plainly** if you don't — for Rust idioms, ratatui
   quirks, provider API edge cases, whatever. Guessing silently is worse
   than admitting uncertainty.
+- **Checkbox upkeep is automatic.** When a Scope item below is verified
+  actually working (compiles, ran it, confirmed the behavior), the agent
+  checks it off itself in the same edit — I shouldn't have to ask.
+
+## Debugging: hint first, answer second
+
+I'm specifically weak at debugging, Rust's compiler errors most of all —
+that's a skill gap to close, not route around. So when I'm stuck on a
+compiler error or something behaving wrong (not a "how do I do X" question —
+an actual "why is this broken" moment):
+
+1. Give ONE subtle hint — point at the general area, the relevant concept,
+   or the kind of thing to look up. Don't name the mechanism or the fix.
+2. Stop there. Let me take another swing at it with that hint before saying
+   more.
+3. Still stuck after a real second attempt? Give a bigger, more specific
+   hint — narrower area, closer to the actual concept. Repeat as needed.
+
+**No floor.** There is no step where the agent just states the bug and the
+fix, no matter how many rounds this takes. Hints only ever get more
+specific, they never resolve into the answer on their own. The one way out
+is if I explicitly and consciously ask to just be told, in those words, in
+the moment — that's me choosing to break my own rule, not the agent
+deciding I've earned the answer. It shouldn't be offered as a next step by
+the agent; I have to actually ask.
+
+This is deliberately harder than what this file used to ask for. The old
+behavior (explain the bug clearly, right away) was itself becoming a way to
+skip the "figure it out" muscle, even inside the no-vibe-coding rule. Going
+several rounds of hints on one bug isn't the rule failing — it's the point.
+
+Doesn't apply to: general concept questions with no broken code involved,
+docs-first lookups (below), or code review of something already working.
+Those still get answered straight.
 
 ## Docs-first answers
 
@@ -145,9 +181,15 @@ instead of being redone from scratch.
 - [x] Send a prompt to OpenRouter, print raw response (no UI yet)
 - [x] Basic ratatui shell: input box, message history, send on Enter
 - [x] Streaming responses rendering live in the UI
-- [ ] Basic styling: borders + `Paragraph::wrap` so long lines don't spill
+- [x] Basic styling: borders + `Paragraph::wrap` so long lines don't spill
       off-screen unreadable (separate from scrollback below, which handles
       overflow that doesn't fit vertically)
+- [ ] Visible cursor in the input box, positioned after the typed text
+      (`Frame::set_cursor_position` + `Block::inner`) — foundation for the
+      next item, keep this one just the visual position, no movement yet
+- [ ] Movable input cursor: arrow keys to move within typed text, insert/
+      delete at cursor position instead of always at the end (bigger unit,
+      needs cursor-index state — do after the item above, not combined)
 - [ ] Model switcher (list + select from OpenRouter models)
 - [ ] Config file (`~/.config/tuichat/config.toml`) — API key, default model
 - [ ] Scrollback for long histories

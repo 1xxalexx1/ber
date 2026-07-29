@@ -39,6 +39,8 @@ fn app(terminal: &mut DefaultTerminal) -> Result<(), Box<dyn std::error::Error>>
         messages: vec![],
         input: String::new(),
     };
+    let runtime = Runtime::new().unwrap();
+    let handle = runtime.handle();
     loop {
         terminal.draw(|frame| render(frame, &app))?;
         if let Event::Key(key) = event::read()? {
@@ -61,14 +63,8 @@ fn app(terminal: &mut DefaultTerminal) -> Result<(), Box<dyn std::error::Error>>
                     });
 
                     app.input = String::from("");
-
-                    // TODO: fix making a new runtime every time
-
                     // app() is sync so it can be called by ratatui::run directly
-                    // .block_on is used for one off async tasks like https requests in this case
-                    let runtime = Runtime::new().unwrap();
-                    let handle = runtime.handle();
-
+                    // .block_on is used for one off async tasks like http/s requests in this case
                     let result: Result<Value, Box<dyn std::error::Error>> =
                         handle.block_on(async {
                             let response_body: Value = reqwest::Client::new()
@@ -130,12 +126,13 @@ fn render(frame: &mut Frame, app: &App) {
                 .collect::<Vec<_>>()
                 .join("\n"),
         )
+        .block(Block::new().borders(Borders::ALL).title("Chat"))
         .wrap(Wrap { trim: true }),
         layout[0],
     );
     frame.render_widget(
         Paragraph::new(app.input.as_str())
-            .block(Block::new().borders(Borders::ALL))
+            .block(Block::new().borders(Borders::ALL).title("Input"))
             .wrap(Wrap { trim: true }),
         layout[1],
     );
