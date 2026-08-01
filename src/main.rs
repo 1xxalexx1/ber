@@ -4,6 +4,7 @@ use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
 use ratatui::{DefaultTerminal, Frame};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::path::Path;
 use tokio::runtime::Runtime;
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -13,6 +14,11 @@ enum Roles {
     Assistant,
 }
 
+#[derive(Deserialize, Clone)]
+struct Config {
+    model: String,
+    api_key: String,
+}
 #[derive(Serialize, Deserialize, Clone)]
 struct Message {
     role: Roles,
@@ -21,6 +27,7 @@ struct Message {
 
 struct App {
     model: String,
+    api_key: String,
     messages: Vec<Message>,
     input: String,
 }
@@ -32,10 +39,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn app(terminal: &mut DefaultTerminal) -> Result<(), Box<dyn std::error::Error>> {
-    let api_key = std::env::var("OPENROUTER_API_KEY");
+    let config_path = Path::new(&std::env::var("HOME")?).join(".config/ber/config.toml");
+
+    let config = toml::from_str::<Config>(&std::fs::read_to_string(config_path)?);
 
     let mut app = App {
-        model: String::from("mistralai/mistral-nemo"),
+        // model: String::from("mistralai/mistral-nemo"),
+        model: config.clone()?.model,
+        api_key: config.clone()?.api_key,
         messages: vec![],
         input: String::new(),
     };
@@ -69,7 +80,7 @@ fn app(terminal: &mut DefaultTerminal) -> Result<(), Box<dyn std::error::Error>>
                         handle.block_on(async {
                             let response_body: Value = reqwest::Client::new()
                                 .post("https://openrouter.ai/api/v1/chat/completions")
-                                .bearer_auth(api_key.clone()?)
+                                .bearer_auth(app.api_key.clone())
                                 .json(&payload)
                                 .send()
                                 .await?
@@ -79,15 +90,18 @@ fn app(terminal: &mut DefaultTerminal) -> Result<(), Box<dyn std::error::Error>>
                             Ok(response_body)
                         });
 
-                    let unwrapper_res = result?;
-                    let pure_message = unwrapper_res["choices"][0]["message"]["content"].as_str();
-
+                    let pure_message: String = match result {
+                        Ok(res) => match res["choices"][0]["message"]["content"].as_str() {
+                            Some(acc_res) => String::from(acc_res),
+                            None => String::from(
+                                res["error"]["message"].as_str().ok_or(res.to_string())?,
+                            ),
+                        },
+                        Err(err) => err.to_string(),
+                    };
                     app.messages.push(Message {
                         role: Roles::Assistant,
-                        content: match pure_message {
-                            Some(unwrapped) => String::from(unwrapped),
-                            None => String::from("An error has occured. Try again later."),
-                        },
+                        content: pure_message,
                     });
                 }
                 event::KeyCode::Esc => {
