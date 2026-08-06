@@ -1,4 +1,3 @@
-use crossterm::cursor;
 use crossterm::event::{self, Event};
 use ratatui::layout::{Constraint, Direction, Layout, Position};
 use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
@@ -31,6 +30,7 @@ struct App {
     api_key: String,
     messages: Vec<Message>,
     input: String,
+    cursor_pos: usize,
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -50,6 +50,7 @@ fn app(terminal: &mut DefaultTerminal) -> Result<(), Box<dyn std::error::Error>>
         api_key: config.clone()?.api_key,
         messages: vec![],
         input: String::new(),
+        cursor_pos: 0,
     };
     let runtime = Runtime::new().unwrap();
     let handle = runtime.handle();
@@ -60,10 +61,27 @@ fn app(terminal: &mut DefaultTerminal) -> Result<(), Box<dyn std::error::Error>>
         if let Event::Key(key) = event::read()? {
             match key.code {
                 event::KeyCode::Char(c) => {
-                    app.input.push(c);
+                    app.input.insert(app.cursor_pos, c);
+                    app.cursor_pos = app.cursor_pos + 1;
                 }
+                event::KeyCode::Left => {
+                    app.cursor_pos = app.cursor_pos.saturating_sub(1);
+                }
+
+                event::KeyCode::Right => {
+                    app.cursor_pos = app.cursor_pos + 1;
+                    app.cursor_pos = app.cursor_pos.clamp(0, app.input.len());
+                }
+
                 event::KeyCode::Backspace => {
-                    app.input.pop();
+                    if app.cursor_pos == app.input.len() {
+                        app.input.pop();
+                        app.cursor_pos = app.cursor_pos.saturating_sub(1);
+                    } else if app.cursor_pos == 0 {
+                    } else {
+                        app.input.remove(app.cursor_pos - 1);
+                        app.cursor_pos = app.cursor_pos.saturating_sub(1);
+                    }
                 }
                 event::KeyCode::Enter => {
                     app.messages.push(Message {
@@ -74,9 +92,11 @@ fn app(terminal: &mut DefaultTerminal) -> Result<(), Box<dyn std::error::Error>>
                     let payload = serde_json::json!({
                         "model": app.model,
                         "messages":  app.messages,
+
                     });
 
                     app.input = String::from("");
+                    app.cursor_pos = 0;
                     // app() is sync so it can be called by ratatui::run directly
                     // .block_on is used for one off async tasks like http/s requests in this case
                     let result: Result<Value, Box<dyn std::error::Error>> =
@@ -158,11 +178,7 @@ fn render(frame: &mut Frame, app: &App) {
         layout[1],
     );
 
-    // the cursor *might* drift  with some characters (accented, emojis)
-    // a good alternative for this approach would be .chars().count()
-    let input_len: u16 = app.input.len() as u16;
-
-    let cursor_x = inner_area.x + input_len;
+    let cursor_x = inner_area.x + app.cursor_pos as u16;
     let cursor_y = inner_area.y;
     frame.set_cursor_position(Position::new(cursor_x, cursor_y));
 }

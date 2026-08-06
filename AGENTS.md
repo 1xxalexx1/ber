@@ -191,7 +191,7 @@ instead of being redone from scratch.
       delete at cursor position instead of always at the end (bigger unit,
       needs cursor-index state — do after the item above, not combined)
 - [ ] Model switcher (list + select from OpenRouter models)
-- [ ] Config file (`~/.config/tuichat/config.toml`) — API key, default model
+- [x] Config file (`~/.config/ber/config.toml`) — API key, default model
 - [ ] Scrollback for long histories
 - [ ] Basic keybindings (vim-style: `j`/`k` scroll, `i` to insert, `Esc` out)
 
