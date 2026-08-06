@@ -184,7 +184,7 @@ instead of being redone from scratch.
 - [x] Basic styling: borders + `Paragraph::wrap` so long lines don't spill
       off-screen unreadable (separate from scrollback below, which handles
       overflow that doesn't fit vertically)
-- [ ] Visible cursor in the input box, positioned after the typed text
+- [x] Visible cursor in the input box, positioned after the typed text
       (`Frame::set_cursor_position` + `Block::inner`) — foundation for the
       next item, keep this one just the visual position, no movement yet
 - [ ] Movable input cursor: arrow keys to move within typed text, insert/

@@ -1,5 +1,6 @@
+use crossterm::cursor;
 use crossterm::event::{self, Event};
-use ratatui::layout::{Constraint, Direction, Layout};
+use ratatui::layout::{Constraint, Direction, Layout, Position};
 use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
 use ratatui::{DefaultTerminal, Frame};
 use serde::{Deserialize, Serialize};
@@ -53,7 +54,9 @@ fn app(terminal: &mut DefaultTerminal) -> Result<(), Box<dyn std::error::Error>>
     let runtime = Runtime::new().unwrap();
     let handle = runtime.handle();
     loop {
-        terminal.draw(|frame| render(frame, &app))?;
+        terminal.draw(|frame| {
+            render(frame, &app);
+        })?;
         if let Event::Key(key) = event::read()? {
             match key.code {
                 event::KeyCode::Char(c) => {
@@ -144,10 +147,22 @@ fn render(frame: &mut Frame, app: &App) {
         .wrap(Wrap { trim: true }),
         layout[0],
     );
+
+    let input_block = Block::new().borders(Borders::ALL).title("Input");
+
+    let inner_area = input_block.clone().inner(layout[1]);
     frame.render_widget(
         Paragraph::new(app.input.as_str())
-            .block(Block::new().borders(Borders::ALL).title("Input"))
+            .block(input_block)
             .wrap(Wrap { trim: true }),
         layout[1],
     );
+
+    // the cursor *might* drift  with some characters (accented, emojis)
+    // a good alternative for this approach would be .chars().count()
+    let input_len: u16 = app.input.len() as u16;
+
+    let cursor_x = inner_area.x + input_len;
+    let cursor_y = inner_area.y;
+    frame.set_cursor_position(Position::new(cursor_x, cursor_y));
 }
