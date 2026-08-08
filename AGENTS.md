@@ -162,12 +162,21 @@ Two modes, switchable at runtime:
 Navigation is vim-modal, vimium-inspired — keyboard-first, mouse-clickable
 as a secondary path:
 - **Insert mode** — typing into the prompt input.
-- **Normal mode** — editing the input buffer, vim-style motions.
-- **Command mode** (or similar) — everything that isn't typing a message:
-  switch chat/agent mode, switch provider/model, switch between saved
-  chats, open settings, general app navigation. Exact keybinding scheme
-  and mode names are a design decision to make (and write an attempt at)
-  when this unit comes up, not decided here.
+- **Normal mode** — editing the input buffer, vim-style motions. Pressing
+  `Esc` again *from* Normal mode (not from Insert) drops into Navigation
+  mode below — two Esc presses total from Insert to get there.
+- **Navigation mode** (working name) — everything that isn't editing a
+  message: switch chat/agent mode, switch provider/model, switch between
+  saved chats, open settings, general app navigation, all via keybinds.
+  Exact keybinding scheme and mode names are still a design decision to
+  make (and write an attempt at) when this unit comes up, not decided here.
+- **Discoverable key hints** — a which-key-plugin-style overlay showing
+  available bindings for the current mode, ideally attached to the
+  relevant TUI elements rather than a generic popup. This is the hardest
+  part of the whole vim-modal unit (needs a live per-mode binding
+  inventory driving both dispatch and the overlay render) — build it as
+  its own separate unit *after* mode-switching + basic per-mode keybinds
+  work, don't bundle them together.
 
 This section is a plan, not a scope commitment yet — it needs breaking
 into session-sized units the same way v1 did before any of it gets a
@@ -187,13 +196,24 @@ instead of being redone from scratch.
 - [x] Visible cursor in the input box, positioned after the typed text
       (`Frame::set_cursor_position` + `Block::inner`) — foundation for the
       next item, keep this one just the visual position, no movement yet
-- [ ] Movable input cursor: arrow keys to move within typed text, insert/
-      delete at cursor position instead of always at the end (bigger unit,
-      needs cursor-index state — do after the item above, not combined)
+- [x] Movable input cursor: arrow keys to move within typed text, insert/
+      delete at cursor position instead of always at the end. Shipped as an
+      ASCII-only version deliberately (`cursor_pos` is a char count used as
+      a byte index into `app.input` — see inline TODO at the call sites).
+      Next session should convert this to be UTF-8 safe before anything
+      else, since typing any multi-byte character will panic right now.
 - [ ] Model switcher (list + select from OpenRouter models)
 - [x] Config file (`~/.config/ber/config.toml`) — API key, default model
-- [ ] Scrollback for long histories
+- [x] Scrollback for long histories. Line-count is a rough char-count/width
+      estimate (`line_count()` in main.rs), not exact word-wrap — can
+      under-count and clamp scroll short of the true end on very small
+      terminal windows. Accepted as-is; revisit if it bites at normal
+      window sizes, not worth chasing for a size nobody actually uses.
 - [ ] Basic keybindings (vim-style: `j`/`k` scroll, `i` to insert, `Esc` out)
+
+Planned order for the next few sessions (Alex's call, not fixed in stone,
+but worth remembering if forgotten): UTF-8 cursor fix first (it's a latent
+bug, not a new feature), then scrollback, then model switcher.
 
 ## Scope — v2 (AI workspace, not yet broken into units)
 
