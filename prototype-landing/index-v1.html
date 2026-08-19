@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Ber — a small Rust terminal for talking to AI models.">
+  <title>Ber — A small terminal with teeth.</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --paper: #f7f1e7;
+      --ink: #171717;
+      --red: #d94735;
+      --yellow: #e9c84a;
+      --teal: #277c78;
+      --purple: #6b4b78;
+      --display: "Space Grotesk", sans-serif;
+      --mono: "IBM Plex Mono", monospace;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      min-width: 320px;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: var(--display);
+    }
+
+    button, a { font: inherit; }
+    button { cursor: pointer; }
+    :focus-visible { outline: 3px solid var(--purple); outline-offset: 4px; }
+
+    .page {
+      min-height: 100svh;
+      padding: 48px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .broadcast-header {
+      width: 100%;
+      padding-bottom: 22px;
+      border-bottom: 2px solid var(--ink);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+    }
+
+    .brand-lockup, .header-meta, .signal {
+      display: flex;
+      align-items: center;
+    }
+
+    .brand-lockup { gap: 14px; }
+    .brand-mark {
+      width: 42px;
+      height: 42px;
+      display: grid;
+      place-items: center;
+      border: 2px solid var(--ink);
+      border-radius: 50%;
+      background: var(--red);
+      color: var(--paper);
+      font-size: 24px;
+      line-height: 1;
+      font-weight: 700;
+    }
+    .brand-name {
+      font-size: 24px;
+      line-height: 26px;
+      font-weight: 700;
+      letter-spacing: -0.04em;
+    }
+    .brand-caption, .header-meta, .eyebrow, .creature-meta, .status-label, .transmission {
+      font-family: var(--mono);
+      text-transform: uppercase;
+      letter-spacing: .08em;
+    }
+    .brand-caption {
+      color: var(--purple);
+      font-size: 11px;
+      line-height: 14px;
+    }
+    .header-meta {
+      gap: 26px;
+      font-size: 11px;
+      line-height: 14px;
+    }
+    .signal { gap: 8px; }
+    .signal-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--teal);
+      transition: background .2s ease, transform .2s ease;
+    }
+    .signal-dot.hot { background: var(--red); transform: scale(1.35); }
+
+    .hero {
+      width: 100%;
+      flex: 1;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 4%;
+      padding-bottom: 42px;
+    }
+    .hero-copy {
+      width: 56%;
+      padding-top: 74px;
+      padding-bottom: 42px;
+      display: flex;
+      flex-direction: column;
+      gap: 28px;
+    }
+    .eyebrow {
+      color: var(--purple);
+      font-size: 12px;
+      line-height: 16px;
+      margin: 0;
+    }
+    h1 {
+      max-width: 690px;
+      margin: 0;
+      font-size: clamp(58px, 7vw, 92px);
+      line-height: .89;
+      font-weight: 700;
+      letter-spacing: -.07em;
+    }
+    h1 .accent { color: var(--red); }
+    .lede {
+      max-width: 520px;
+      margin: 0;
+      font-size: 20px;
+      line-height: 28px;
+    }
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding-top: 10px;
+      flex-wrap: wrap;
+    }
+    .action {
+      min-height: 50px;
+      padding: 14px 20px;
+      border: 2px solid var(--ink);
+      background: transparent;
+      color: var(--ink);
+      font-size: 16px;
+      line-height: 18px;
+      font-weight: 600;
+      transition: transform .16s ease, box-shadow .16s ease, background .16s ease;
+    }
+    .action:hover { transform: translate(-2px, -2px); }
+    .action.primary {
+      padding-inline: 22px;
+      background: var(--red);
+      box-shadow: 5px 5px 0 var(--ink);
+      font-weight: 700;
+    }
+    .action.primary:hover { box-shadow: 7px 7px 0 var(--ink); }
+
+    .creature-bay {
+      width: 44%;
+      padding-top: 44px;
+      padding-bottom: 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+    }
+    .creature-meta {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      font-size: 11px;
+      line-height: 14px;
+    }
+    .subject { color: var(--teal); }
+    .warning { color: var(--red); }
+    .creature-wrap {
+      width: min(500px, 100%);
+      position: relative;
+      transition: transform .25s ease;
+    }
+    .creature-wrap:hover { transform: rotate(-1deg) translateY(-4px); }
+    .creature {
+      display: block;
+      width: 100%;
+      height: auto;
+      aspect-ratio: 1096 / 880;
+      object-fit: contain;
+      filter: drop-shadow(10px 12px 0 rgba(23, 23, 23, .18));
+    }
+    .creature-label {
+      padding: 10px 14px;
+      border: 2px solid var(--ink);
+      background: var(--teal);
+      color: var(--paper);
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 16px;
+      letter-spacing: .04em;
+      transform: rotate(2deg);
+      transition: background .2s ease, transform .2s ease;
+    }
+    .creature-label.awake { background: var(--yellow); color: var(--ink); transform: rotate(-2deg); }
+
+    .notes {
+      width: 100%;
+      padding: 26px 28px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 28px;
+      background: var(--ink);
+      color: var(--paper);
+      border: 2px solid var(--ink);
+      scroll-margin-top: 24px;
+    }
+    .note { width: 24%; }
+    .status-label {
+      margin-bottom: 8px;
+      color: var(--yellow);
+      font-size: 11px;
+      line-height: 14px;
+    }
+    .note p { margin: 0; font-size: 18px; line-height: 22px; font-weight: 600; }
+    .transmission {
+      width: 18%;
+      min-height: 72px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 18px;
+      color: var(--yellow);
+      font-size: 11px;
+      line-height: 14px;
+      text-align: right;
+    }
+
+    .awake .creature-label { background: var(--yellow); color: var(--ink); }
+    .awake .signal-dot { background: var(--red); }
+    .awake .creature-wrap { transform: rotate(1deg) translateY(-5px) scale(1.015); }
+
+    @media (max-width: 850px) {
+      .page { padding: 28px; }
+      .header-meta { gap: 14px; }
+      .hero { flex-direction: column; gap: 0; }
+      .hero-copy, .creature-bay { width: 100%; }
+      .hero-copy { padding-top: 58px; }
+      .creature-bay { padding-top: 12px; }
+      .creature-wrap { max-width: 440px; }
+      .notes { flex-wrap: wrap; }
+      .note { width: calc(50% - 14px); }
+      .transmission { width: 100%; flex-direction: row; align-items: center; }
+    }
+
+    @media (max-width: 560px) {
+      .page { padding: 20px; }
+      .broadcast-header { align-items: flex-start; }
+      .header-meta { display: none; }
+      h1 { font-size: clamp(52px, 16vw, 76px); }
+      .lede { font-size: 18px; line-height: 25px; }
+      .notes { padding: 22px 20px; }
+      .note { width: 100%; }
+      .transmission { flex-direction: column; align-items: flex-end; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="broadcast-header" aria-label="Ber broadcast header">
+      <div class="brand-lockup">
+        <div class="brand-mark" aria-hidden="true">B</div>
+        <div class="brand-name">BER</div>
+        <div class="brand-caption">TERMINAL<br>CREATURE</div>
+      </div>
+      <div class="header-meta">
+        <span>RUST / TUI / AI</span>
+        <span class="signal"><span class="signal-dot" aria-hidden="true"></span><span class="signal-text">SIGNAL: ALIVE</span></span>
+      </div>
+    </header>
+
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="eyebrow">// Broadcast 0001 — Please do not panic</p>
+        <h1 id="hero-title">A SMALL<br>TERMINAL<br><span class="accent">WITH TEETH.</span></h1>
+        <p class="lede">Ber is a work-in-progress Rust TUI for talking to AI models without leaving the terminal. It is currently learning how doors work.</p>
+        <div class="actions">
+          <button class="action primary" id="enter-ber" type="button">ENTER THE BER</button>
+          <button class="action" id="read-lie" type="button">READ THE LIE →</button>
+        </div>
+      </div>
+
+      <figure class="creature-bay" aria-label="Ber-01, a terminal creature">
+        <div class="creature-meta"><span class="subject">SUBJECT: BER-01</span><span class="warning">[ DO NOT FEED ]</span></div>
+        <div class="creature-wrap" id="creature-wrap">
+          <img class="creature" src="./assets/bear-turn.gif" alt="A shadowy bear-like creature slowly turning around">
+        </div>
+        <figcaption class="creature-label" id="creature-label">HE IS TURNING AROUND</figcaption>
+      </figure>
+    </section>
+
+    <section class="notes" id="notes" aria-label="Control room notes">
+      <div class="note"><div class="status-label">01 / COMPARE</div><p>Put models in one room. See who embarrasses themselves least.</p></div>
+      <div class="note"><div class="status-label">02 / TYPE</div><p>A terminal interface for people tired of opening seventeen tabs.</p></div>
+      <div class="note"><div class="status-label">03 / STATUS</div><p id="status-copy">Under construction. The page is currently more stable than the app.</p></div>
+      <div class="transmission"><span>BER / 001</span><span id="transmission-copy">END OF TRANSMISSION →</span></div>
+    </section>
+  </main>
+
+  <script>
+    const page = document.body;
+    const creatureWrap = document.querySelector('#creature-wrap');
+    const creatureLabel = document.querySelector('#creature-label');
+    const signalDot = document.querySelector('.signal-dot');
+    const signalText = document.querySelector('.signal-text');
+    const statusCopy = document.querySelector('#status-copy');
+    const transmissionCopy = document.querySelector('#transmission-copy');
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    document.querySelector('#enter-ber').addEventListener('click', () => {
+      const awake = page.classList.toggle('awake');
+      creatureLabel.classList.toggle('awake', awake);
+      signalDot.classList.toggle('hot', awake);
+      signalText.textContent = awake ? 'SIGNAL: TOO ALIVE' : 'SIGNAL: ALIVE';
+      statusCopy.textContent = awake
+        ? 'The creature has accepted your request. This was not an approval workflow.'
+        : 'Under construction. The page is currently more stable than the app.';
+      transmissionCopy.textContent = awake ? 'TRANSMISSION COMPROMISED →' : 'END OF TRANSMISSION →';
+    });
+
+    document.querySelector('#read-lie').addEventListener('click', () => {
+      document.querySelector('#notes').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth' });
+      statusCopy.textContent = 'You read the lie. It was mostly about terminal interfaces.';
+    });
+
+    if (!reduceMotion) {
+      creatureWrap.addEventListener('pointermove', (event) => {
+        const rect = creatureWrap.getBoundingClientRect();
+        const x = Math.max(-1.5, Math.min(1.5, ((event.clientX - rect.left) / rect.width - .5) * 3));
+        const y = Math.max(-1.5, Math.min(1.5, ((event.clientY - rect.top) / rect.height - .5) * 3));
+        creatureWrap.style.transform = `rotate(${x}deg) translateY(${y}px)`;
+      });
+      creatureWrap.addEventListener('pointerleave', () => creatureWrap.style.removeProperty('transform'));
+    }
+  </script>
+</body>
+</html>
