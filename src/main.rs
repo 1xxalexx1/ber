@@ -3,7 +3,7 @@
 
 use crossterm::event::{self, Event};
 use ratatui::layout::{Constraint, Direction, Layout, Position};
-use ratatui::style::{Color, Modifier};
+use ratatui::style::Modifier;
 use ratatui::widgets::{Block, Borders, List, ListState, Paragraph, Wrap};
 use ratatui::{DefaultTerminal, Frame};
 
@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::Path;
 use tokio::runtime::Runtime;
+
+use chrono;
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "lowercase")]
@@ -23,6 +25,7 @@ enum Roles {
 enum Screen {
     Chat,
     Models,
+    ModelInfo,
     // no other screens exist but some sensible options are:
     // Settings,
     // ChatHistory,
@@ -56,6 +59,9 @@ struct App {
     // model picker stuff
     model_list: Vec<String>,
     list_state: ListState,
+
+    // model info stuff
+    model_json_info: Value,
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -78,23 +84,15 @@ fn app(terminal: &mut DefaultTerminal) -> Result<(), Box<dyn std::error::Error>>
         Ok(response_body)
     });
 
-    // let pure_model_list: String = match model_list {
-    //     Ok(res) => match res {
-    //         Some(acc_res) => String::from(res["data"]["id"].as_str().ok_or(res.to_string())?),
-    //         None => String::from(res["error"]["message"].as_str().ok_or(res.to_string())?),
-    //     },
-    //     Err(err) => err.to_string(),
-    // };
-
     let pure_model_list: Vec<String> = match model_list {
-        Ok(res) => res["data"]
+        Ok(ref res) => res["data"]
             .as_array()
             .unwrap()
             .iter()
             .filter_map(|model| model["id"].as_str())
             .map(String::from)
             .collect(),
-        Err(err) => vec![err.to_string()],
+        Err(ref err) => vec![err.to_string()],
     };
 
     let config_path = Path::new(&std::env::var("HOME")?).join(".config/ber/config.toml");
@@ -110,7 +108,8 @@ fn app(terminal: &mut DefaultTerminal) -> Result<(), Box<dyn std::error::Error>>
         scroll_offset: 0,
         model_list: pure_model_list,
         current_screen: Screen::Chat,
-        list_state: ListState::default(),
+        list_state: ListState::default().with_selected(Some(0)),
+        model_json_info: model_list?,
     };
     let runtime = Runtime::new().unwrap();
     let handle = runtime.handle();
@@ -255,6 +254,17 @@ fn app(terminal: &mut DefaultTerminal) -> Result<(), Box<dyn std::error::Error>>
                     event::KeyCode::Esc => {
                         app.current_screen = Screen::Chat;
                     }
+
+                    event::KeyCode::Char('i') => {
+                        app.current_screen = Screen::ModelInfo;
+                    }
+                    _ => {}
+                }
+            } else if app.current_screen == Screen::ModelInfo {
+                match key.code {
+                    event::KeyCode::Esc => {
+                        app.current_screen = Screen::Models;
+                    }
                     _ => {}
                 }
             }
@@ -267,8 +277,11 @@ fn render(frame: &mut Frame, app: &mut App) {
         Screen::Chat => {
             let layout = Layout::default()
                 .direction(Direction::Vertical)
-                .constraints(vec![Constraint::Percentage(85), Constraint::Percentage(15)])
-                //.constraints(vec![Constraint::Percentage(75), Constraint::Percentage(25)])
+                .constraints(vec![
+                    Constraint::Percentage(75),
+                    Constraint::Percentage(25),
+                    Constraint::Length(4),
+                ])
                 .split(frame.area());
 
             let chat_block = Block::new().borders(Borders::ALL).title("Chat");
@@ -299,38 +312,78 @@ fn render(frame: &mut Frame, app: &mut App) {
                 layout[1],
             );
 
+            frame.render_widget(
+                Paragraph::new("Any alpha keys - input | Esc - exit ber | ↓ - scroll down | ↑ - scroll up | Ctrl+P - select a different model | ↵ Enter - send prompt | ←/→ - navigate input | ← Backspace - delete")
+                    .wrap(Wrap { trim: true })
+                    .block(Block::new()
+                    .borders(Borders::ALL).title("Keybinds")),
+                layout[2],
+            );
+
             let cursor_x = inner_input_area.x + app.cursor_pos as u16;
             let cursor_y = inner_input_area.y;
             frame.set_cursor_position(Position::new(cursor_x, cursor_y));
-
-            let model_ass_string = app.model_list.join("\n");
         }
 
         Screen::Models => {
             let layout = Layout::default()
                 .direction(Direction::Vertical)
-                .constraints(vec![
-                    Constraint::Percentage(10),
-                    Constraint::Percentage(80),
-                    Constraint::Percentage(10),
-                ])
-                //.constraints(vec![Constraint::Percentage(75), Constraint::Percentage(25)])
+                .constraints(vec![Constraint::Percentage(100), Constraint::Length(3)])
                 .split(frame.area());
-
-            frame.render_widget(Paragraph::new("Model switcher yayy"), layout[0]);
 
             frame.render_stateful_widget(
                 List::new(app.model_list.clone())
-                    .style(Color::White)
                     .highlight_style(Modifier::REVERSED)
-                    .highlight_symbol("> "),
-                layout[1],
+                    .highlight_symbol("> ")
+                    .block(Block::new().borders(Borders::ALL).title("Models")),
+                layout[0],
                 &mut app.list_state,
             );
 
             frame.render_widget(
-                Paragraph::new("And heres where keybinds will go"),
-                layout[2],
+                Paragraph::new("↑ - select previous | ↓ - select next | ↵ Enter - select model | Ctrl+P or Esc - return to chat | I - show model info")
+                    .block(Block::new().borders(Borders::ALL).title("Keybinds"))
+                    .wrap(Wrap { trim: true }),
+                layout[1],
+            );
+        }
+        Screen::ModelInfo => {
+            let info_about_model =
+                app.model_json_info["data"][app.list_state.selected().unwrap()].clone();
+
+            let layout = Layout::default()
+                .direction(Direction::Vertical)
+                .constraints(vec![Constraint::Percentage(95), Constraint::Length(3)])
+                .split(frame.area());
+
+            let render_inside_template = format!(
+                "Name: {} \n ID: {} \n Released on: {} \n Description: {} \n Context length: {}",
+                info_about_model["name"].as_str().unwrap_or(""),
+                info_about_model["id"].as_str().unwrap_or(""),
+                chrono::DateTime::from_timestamp_secs(
+                    info_about_model["created"].as_i64().unwrap_or(0)
+                )
+                .unwrap()
+                .format("%Y-%m-%d"),
+                info_about_model["description"].as_str().unwrap_or(""),
+                info_about_model["context_length"]
+                    .as_i64()
+                    .unwrap_or(0)
+                    .to_string()
+            );
+
+            frame.render_widget(
+                Paragraph::new(render_inside_template)
+                    .block(Block::new().borders(Borders::ALL).title("Model info"))
+                    .wrap(Wrap { trim: true }),
+                layout[0],
+            );
+
+            frame.render_widget(
+                Paragraph::new("Esc - return to model list | Ctrl+P - return to chat")
+                    .block(Block::new().borders(Borders::ALL).title("Keybinds"))
+                    .wrap(Wrap { trim: true }),
+                layout[1],
             );
         }
     };
