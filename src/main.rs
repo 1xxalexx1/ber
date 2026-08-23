@@ -1,18 +1,21 @@
-// TODO: all screens need basic keybinds while vim mode is not implemented
-// TODO: when a terminal window is too small the text gets cut off
-
+// bug: markdown rendering in the model info panel still doesnt render correctly
+// refactor: off-thread request handling (more in "asses feasibility of todo list" convo in omp)
 use crossterm::event::{self, Event};
+
 use ratatui::layout::{Constraint, Direction, Layout, Position};
 use ratatui::style::Modifier;
 use ratatui::widgets::{Block, Borders, List, ListState, Paragraph, Wrap};
 use ratatui::{DefaultTerminal, Frame};
 
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
-use std::path::Path;
-use tokio::runtime::Runtime;
+use tui_markdown::from_str;
 
-use chrono;
+use serde::{Deserialize, Serialize};
+
+use serde_json::Value;
+
+use std::path::Path;
+
+use tokio::runtime::Runtime;
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "lowercase")]
@@ -55,6 +58,7 @@ struct App {
     input: String,
     cursor_pos: usize,
     scroll_offset: u16,
+    follow: bool,
 
     // model picker stuff
     model_list: Vec<String>,
@@ -110,6 +114,7 @@ fn app(terminal: &mut DefaultTerminal) -> Result<(), Box<dyn std::error::Error>>
         current_screen: Screen::Chat,
         list_state: ListState::default().with_selected(Some(0)),
         model_json_info: model_list?,
+        follow: true,
     };
     let runtime = Runtime::new().unwrap();
     let handle = runtime.handle();
@@ -135,48 +140,56 @@ fn app(terminal: &mut DefaultTerminal) -> Result<(), Box<dyn std::error::Error>>
             if app.current_screen == Screen::Chat {
                 match key.code {
                     event::KeyCode::Char(c) => {
-                        app.input.insert(app.cursor_pos, c);
-                        app.cursor_pos = app.cursor_pos + 1;
+                        let byte_index = app
+                            .input
+                            .char_indices()
+                            .nth(app.cursor_pos)
+                            .map(|(b, _)| b)
+                            .unwrap_or(app.input.len());
+                        app.input.insert(byte_index, c);
+                        app.cursor_pos += 1;
                     }
                     event::KeyCode::Left => {
                         app.cursor_pos = app.cursor_pos.saturating_sub(1);
                     }
 
                     event::KeyCode::Right => {
-                        app.cursor_pos = app.cursor_pos + 1;
-                        app.cursor_pos = app.cursor_pos.clamp(0, app.input.len());
+                        app.cursor_pos += 1;
+                        app.cursor_pos = app.cursor_pos.clamp(0, app.input.chars().count());
                     }
 
                     event::KeyCode::Backspace => {
-                        if app.cursor_pos == app.input.len() {
+                        // cursor at start
+                        if app.cursor_pos == app.input.chars().count() {
                             app.input.pop();
                             app.cursor_pos = app.cursor_pos.saturating_sub(1);
-                        } else if app.cursor_pos == 0 {
-                        } else {
-                            app.input.remove(app.cursor_pos - 1);
+                        }
+                        // cursor at end - sidesteps some logic magic
+                        else if app.cursor_pos == 0 {
+                        }
+                        // cursor in the middle - not at the end or the start
+                        else {
+                            let byte_prev = app
+                                .input
+                                .char_indices()
+                                .nth(app.cursor_pos - 1)
+                                .map(|(b, _)| b)
+                                .unwrap_or(0);
+                            app.input.remove(byte_prev);
                             app.cursor_pos = app.cursor_pos.saturating_sub(1);
                         }
                     }
 
                     event::KeyCode::Up => {
+                        app.follow = false;
                         app.scroll_offset = app.scroll_offset.saturating_sub(1);
                     }
                     event::KeyCode::Down => {
-                        let est_line_count = line_count_fn(&app, terminal.size()?.width);
-
-                        app.scroll_offset = app.scroll_offset + 1;
-                        app.scroll_offset = app.scroll_offset.clamp(0, est_line_count);
+                        app.follow = false;
+                        app.scroll_offset = app.scroll_offset.saturating_add(1);
                     }
 
                     event::KeyCode::Enter => {
-                        let mut scroll_down = false;
-
-                        let est_line_count = line_count_fn(&app, terminal.size()?.width);
-
-                        if app.scroll_offset == est_line_count {
-                            scroll_down = true;
-                        }
-
                         app.messages.push(Message {
                             role: Roles::User,
                             content: app.input.clone(),
@@ -220,11 +233,6 @@ fn app(terminal: &mut DefaultTerminal) -> Result<(), Box<dyn std::error::Error>>
                             });
                         }
 
-                        if scroll_down {
-                            let line_count = line_count_fn(&app, terminal.size()?.width);
-                            app.scroll_offset = line_count;
-                        }
-
                         app.input = String::from("");
 
                         app.cursor_pos = 0;
@@ -258,6 +266,10 @@ fn app(terminal: &mut DefaultTerminal) -> Result<(), Box<dyn std::error::Error>>
                     event::KeyCode::Char('i') => {
                         app.current_screen = Screen::ModelInfo;
                     }
+
+                    event::KeyCode::Char('s') => {
+                        // sort
+                    }
                     _ => {}
                 }
             } else if app.current_screen == Screen::ModelInfo {
@@ -289,18 +301,29 @@ fn render(frame: &mut Frame, app: &mut App) {
             let inner_chat_area = chat_block.inner(layout[0]);
 
             let chat_as_string = chat_as_string_fn(app);
+            let content_lines = Paragraph::new(from_str(&chat_as_string))
+                .wrap(Wrap { trim: true })
+                .line_count(inner_chat_area.width) as u16;
 
-            let line_count = chat_as_string.len() as u16 / inner_chat_area.width;
+            let max_scroll = content_lines.saturating_sub(inner_chat_area.height);
 
-            let clamped_scroll_offset = app.scroll_offset.clamp(0, line_count);
+            if app.follow {
+                app.scroll_offset = max_scroll;
+            } else {
+                app.scroll_offset = app.scroll_offset.min(max_scroll);
+            }
 
             frame.render_widget(
-                Paragraph::new(chat_as_string)
+                Paragraph::new(from_str(&chat_as_string))
                     .block(chat_block)
                     .wrap(Wrap { trim: true })
-                    .scroll((clamped_scroll_offset, 0)),
+                    .scroll((app.scroll_offset, 0)),
                 layout[0],
             );
+
+            if app.scroll_offset == max_scroll {
+                app.follow = true;
+            }
 
             let input_block = Block::new().borders(Borders::ALL).title("Input");
 
@@ -313,7 +336,7 @@ fn render(frame: &mut Frame, app: &mut App) {
             );
 
             frame.render_widget(
-                Paragraph::new("Any alpha keys - input | Esc - exit ber | ↓ - scroll down | ↑ - scroll up | Ctrl+P - select a different model | ↵ Enter - send prompt | ←/→ - navigate input | ← Backspace - delete")
+                Paragraph::new(from_str("**Any alpha keys** - input | **Esc** - exit ber | **↓** - scroll down | **↑** - scroll up | **Ctrl+P** - select a different model | **↵ Enter** - send prompt | **←/→** - navigate input | **← Backspace** - delete"))
                     .wrap(Wrap { trim: true })
                     .block(Block::new()
                     .borders(Borders::ALL).title("Keybinds")),
@@ -341,7 +364,7 @@ fn render(frame: &mut Frame, app: &mut App) {
             );
 
             frame.render_widget(
-                Paragraph::new("↑ - select previous | ↓ - select next | ↵ Enter - select model | Ctrl+P or Esc - return to chat | I - show model info")
+                Paragraph::new(from_str("**↑** - select previous | **↓** - select next | **↵ Enter** - select model | **Ctrl+P** or **Esc** - return to chat | **I** - show model info"))
                     .block(Block::new().borders(Borders::ALL).title("Keybinds"))
                     .wrap(Wrap { trim: true }),
                 layout[1],
@@ -356,8 +379,37 @@ fn render(frame: &mut Frame, app: &mut App) {
                 .constraints(vec![Constraint::Percentage(95), Constraint::Length(3)])
                 .split(frame.area());
 
-            let render_inside_template = format!(
-                "Name: {} \n ID: {} \n Released on: {} \n Description: {} \n Context length: {}",
+            let in_price: f64 = match info_about_model["pricing"]["prompt"]
+                .as_str()
+                .unwrap_or("0.0")
+                .parse::<f64>()
+            {
+                Ok(num) => num * 1000000.0,
+                Err(_err) => 0.0,
+            };
+
+            let out_price: f64 = match info_about_model["pricing"]["completion"]
+                .as_str()
+                .unwrap_or("0.0")
+                .parse::<f64>()
+            {
+                Ok(num) => num * 1000000.0,
+                Err(_err) => 0.0,
+            };
+
+            let basics = format!(
+                "# Basics \n
+                - **Name:** {} \n
+                - **ID:** {} \n
+                - **Released on:** {} \n
+                - **Description:** {} \n
+                - **Context length:** {} \n
+                ___ \n
+                # Pricing \n
+                - {:.3}$/{:.3}$ (In/Out per 1M tokens) \n
+                ___ \n
+                # Reasoning (coming soon!) \n
+                - **Supported efforts:** {} \n",
                 info_about_model["name"].as_str().unwrap_or(""),
                 info_about_model["id"].as_str().unwrap_or(""),
                 chrono::DateTime::from_timestamp_secs(
@@ -366,23 +418,27 @@ fn render(frame: &mut Frame, app: &mut App) {
                 .unwrap()
                 .format("%Y-%m-%d"),
                 info_about_model["description"].as_str().unwrap_or(""),
-                info_about_model["context_length"]
-                    .as_i64()
-                    .unwrap_or(0)
-                    .to_string()
+                info_about_model["context_length"].as_i64().unwrap_or(0),
+                in_price,
+                out_price,
+                info_about_model["reasoning"]["supported_efforts"].as_array().unwrap_or(&vec![Value::from("Reasoning is not supported on this model. If you wish to use it, try a different model!")]).iter().map(|val| val.as_str().unwrap_or("Reasoning is not supported on this model. If you wish to use it, try a different model!")).rev().collect::<Vec<_>>().join(", ")
             );
 
+            let paragraph = from_str(&basics);
+
             frame.render_widget(
-                Paragraph::new(render_inside_template)
+                Paragraph::new(paragraph)
                     .block(Block::new().borders(Borders::ALL).title("Model info"))
                     .wrap(Wrap { trim: true }),
                 layout[0],
             );
 
             frame.render_widget(
-                Paragraph::new("Esc - return to model list | Ctrl+P - return to chat")
-                    .block(Block::new().borders(Borders::ALL).title("Keybinds"))
-                    .wrap(Wrap { trim: true }),
+                Paragraph::new(from_str(
+                    "**Esc** - return to model list | **Ctrl+P** - return to chat",
+                ))
+                .block(Block::new().borders(Borders::ALL).title("Keybinds"))
+                .wrap(Wrap { trim: true }),
                 layout[1],
             );
         }
@@ -390,13 +446,6 @@ fn render(frame: &mut Frame, app: &mut App) {
 }
 
 // helper functions so the code isnt a billion lines long
-
-fn line_count_fn(app: &App, terminal_width: u16) -> u16 {
-    let chat_as_string = chat_as_string_fn(app);
-
-    let est_line_count = chat_as_string.len() as u16 / terminal_width;
-    est_line_count
-}
 
 fn chat_as_string_fn(app: &App) -> String {
     let chat_as_string = app
@@ -414,7 +463,7 @@ fn chat_as_string_fn(app: &App) -> String {
                 }
             };
 
-            format!("{}: {}", label, m.content)
+            format!("{}: {} \n", label, m.content)
         })
         .collect::<Vec<_>>()
         .join("\n");
@@ -540,3 +589,24 @@ model response json model:
 
 
  */
+
+// # long term TODOs/plan
+
+// ## ez:
+// feature: model list sort - (ascending, descending; by lab name, by model name by recent (default))
+// feature: model list search
+// feature: benchmark results in the model info
+// bug: when a terminal window is too small the text gets cut off - fix or limit the terminal size (former the likelier fix that most harnesses do)
+
+// ## med:
+// bug: utf-8 character fix
+// bug: after wrapping the cursor disappears :(
+// feature: figure out some sort of way to make the input field expand to fit the text
+// feature: settings screen
+
+// ## hard:
+// feature: response streaming
+// feature: other providers
+
+// ## scope creep:
+// feature: make the ui more customisable (draggable, rearangable)
