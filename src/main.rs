@@ -1,3 +1,4 @@
+// fix: provider should only sort by provider
 // bug: markdown rendering in the model info panel still doesnt render correctly
 // refactor: off-thread request handling (more in "asses feasibility of todo list" convo in omp)
 use crossterm::event::{self, Event};
@@ -33,6 +34,12 @@ enum Screen {
     // Settings,
     // ChatHistory,
 }
+#[derive(PartialEq, Clone, Copy, Eq)]
+enum SortTypes {
+    Date,
+    Maker,
+    Model,
+}
 
 #[derive(Deserialize)]
 struct Config {
@@ -63,6 +70,9 @@ struct App {
     // model picker stuff
     model_list: Vec<String>,
     list_state: ListState,
+    list_index: Vec<usize>,
+    current_sort: SortTypes,
+    descending_sort: bool,
 
     // model info stuff
     model_json_info: Value,
@@ -103,6 +113,8 @@ fn app(terminal: &mut DefaultTerminal) -> Result<(), Box<dyn std::error::Error>>
 
     let config = toml::from_str::<Config>(&std::fs::read_to_string(config_path)?)?;
 
+    let model_list_index: Vec<usize> = (0..pure_model_list.len()).collect();
+
     let mut app = App {
         model: config.model,
         api_key: config.api_key,
@@ -115,6 +127,9 @@ fn app(terminal: &mut DefaultTerminal) -> Result<(), Box<dyn std::error::Error>>
         list_state: ListState::default().with_selected(Some(0)),
         model_json_info: model_list?,
         follow: true,
+        current_sort: SortTypes::Date,
+        descending_sort: true,
+        list_index: model_list_index,
     };
     let runtime = Runtime::new().unwrap();
     let handle = runtime.handle();
@@ -254,7 +269,7 @@ fn app(terminal: &mut DefaultTerminal) -> Result<(), Box<dyn std::error::Error>>
 
                     event::KeyCode::Enter => {
                         if let Some(index) = app.list_state.selected() {
-                            app.model = app.model_list[index].clone();
+                            app.model = app.model_list[app.list_index[index]].clone();
                         }
                         app.current_screen = Screen::Chat;
                     }
@@ -268,7 +283,18 @@ fn app(terminal: &mut DefaultTerminal) -> Result<(), Box<dyn std::error::Error>>
                     }
 
                     event::KeyCode::Char('s') => {
-                        // sort
+                        if app.current_sort == SortTypes::Date {
+                            app.current_sort = SortTypes::Maker;
+                        } else if app.current_sort == SortTypes::Maker {
+                            app.current_sort = SortTypes::Model;
+                        } else if app.current_sort == SortTypes::Model {
+                            app.current_sort = SortTypes::Date;
+                        }
+                        sort_array(&mut app);
+                    }
+                    event::KeyCode::Char('d') => {
+                        app.descending_sort = !app.descending_sort;
+                        sort_array(&mut app);
                     }
                     _ => {}
                 }
@@ -355,24 +381,30 @@ fn render(frame: &mut Frame, app: &mut App) {
                 .split(frame.area());
 
             frame.render_stateful_widget(
-                List::new(app.model_list.clone())
-                    .highlight_style(Modifier::REVERSED)
-                    .highlight_symbol("> ")
-                    .block(Block::new().borders(Borders::ALL).title("Models")),
+                List::new(
+                    app.list_index
+                        .iter()
+                        .map(|&i| app.model_list[i].clone())
+                        .collect::<Vec<_>>(),
+                )
+                .highlight_style(Modifier::REVERSED)
+                .highlight_symbol("> ")
+                .block(Block::new().borders(Borders::ALL).title("Models")),
                 layout[0],
                 &mut app.list_state,
             );
 
             frame.render_widget(
-                Paragraph::new(from_str("**↑** - select previous | **↓** - select next | **↵ Enter** - select model | **Ctrl+P** or **Esc** - return to chat | **I** - show model info"))
+                Paragraph::new(from_str("**↑** - select previous | **↓** - select next | **↵ Enter** - select model | **Ctrl+P** or **Esc** - return to chat | **I** - show model info | **S** - Cycle sort options: Date, Lab, Model | **D** - flip between descending and ascending sort"))
                     .block(Block::new().borders(Borders::ALL).title("Keybinds"))
                     .wrap(Wrap { trim: true }),
                 layout[1],
             );
         }
         Screen::ModelInfo => {
-            let info_about_model =
-                app.model_json_info["data"][app.list_state.selected().unwrap()].clone();
+            let info_about_model = app.model_json_info["data"]
+                [app.list_index[app.list_state.selected().unwrap()]]
+            .clone();
 
             let layout = Layout::default()
                 .direction(Direction::Vertical)
@@ -457,7 +489,7 @@ fn chat_as_string_fn(app: &App) -> String {
                 Roles::Assistant => {
                     let rsplit_provider = app.model.rsplit_once('/');
                     match rsplit_provider {
-                        Some((_provider, model_name)) => model_name,
+                        Some((_, model_name)) => model_name,
                         None => app.model.as_str(),
                     }
                 }
@@ -468,6 +500,43 @@ fn chat_as_string_fn(app: &App) -> String {
         .collect::<Vec<_>>()
         .join("\n");
     chat_as_string
+}
+
+fn sort_array(app: &mut App) {
+    match app.current_sort {
+        SortTypes::Date => {
+            app.list_index.sort();
+            if !app.descending_sort {
+                app.list_index.reverse();
+            }
+        }
+
+        SortTypes::Maker => {
+            // OKAY DOENST ACTUALLY SORT BY MODEL MAKER BUT IM TIRED :(
+            app.list_index
+                .sort_by(|a, b| app.model_list[*a].cmp(&app.model_list[*b]));
+            if !app.descending_sort {
+                app.list_index.reverse();
+            }
+        }
+
+        SortTypes::Model => {
+            app.list_index.sort_by(|a, b| {
+                let c = match app.model_list[*a].rsplit_once('/') {
+                    Some((_, model)) => model,
+                    None => app.model_list[*a].as_str(),
+                };
+                let d = match app.model_list[*b].rsplit_once('/') {
+                    Some((_, model)) => model,
+                    None => app.model_list[*b].as_str(),
+                };
+                c.cmp(d)
+            });
+            if !app.descending_sort {
+                app.list_index.reverse();
+            }
+        }
+    }
 }
 
 // # NOTES:
