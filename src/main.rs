@@ -1,5 +1,3 @@
-// fix: provider should only sort by provider
-// bug: markdown rendering in the model info panel still doesnt render correctly
 // refactor: off-thread request handling (more in "asses feasibility of todo list" convo in omp)
 use crossterm::event::{self, Event};
 
@@ -39,6 +37,20 @@ enum SortTypes {
     Date,
     Maker,
     Model,
+}
+
+impl std::fmt::Display for SortTypes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{}",
+            match self {
+                SortTypes::Date => "Date",
+                SortTypes::Maker => "Provider",
+                SortTypes::Model => "Model",
+            }
+        )
+    }
 }
 
 #[derive(Deserialize)]
@@ -148,6 +160,34 @@ fn app(terminal: &mut DefaultTerminal) -> Result<(), Box<dyn std::error::Error>>
                 } else {
                     app.current_screen = Screen::Chat;
                     continue;
+                }
+            }
+
+            if key.modifiers.contains(event::KeyModifiers::CONTROL)
+                && key.code == event::KeyCode::Char('s')
+            {
+                if app.current_screen == Screen::Models {
+                    if app.current_sort == SortTypes::Date {
+                        app.current_sort = SortTypes::Maker;
+                    } else if app.current_sort == SortTypes::Maker {
+                        app.current_sort = SortTypes::Model;
+                    } else if app.current_sort == SortTypes::Model {
+                        app.current_sort = SortTypes::Date;
+                    }
+                    sort_array(&mut app);
+                }
+            }
+            if key.modifiers.contains(event::KeyModifiers::CONTROL)
+                && key.code == event::KeyCode::Char('d')
+            {
+                app.descending_sort = !app.descending_sort;
+                sort_array(&mut app);
+            }
+            if key.modifiers.contains(event::KeyModifiers::CONTROL)
+                && key.code == event::KeyCode::Char('n')
+            {
+                if app.current_screen == Screen::Models {
+                    app.current_screen = Screen::ModelInfo;
                 }
             }
 
@@ -278,24 +318,6 @@ fn app(terminal: &mut DefaultTerminal) -> Result<(), Box<dyn std::error::Error>>
                         app.current_screen = Screen::Chat;
                     }
 
-                    event::KeyCode::Char('i') => {
-                        app.current_screen = Screen::ModelInfo;
-                    }
-
-                    event::KeyCode::Char('s') => {
-                        if app.current_sort == SortTypes::Date {
-                            app.current_sort = SortTypes::Maker;
-                        } else if app.current_sort == SortTypes::Maker {
-                            app.current_sort = SortTypes::Model;
-                        } else if app.current_sort == SortTypes::Model {
-                            app.current_sort = SortTypes::Date;
-                        }
-                        sort_array(&mut app);
-                    }
-                    event::KeyCode::Char('d') => {
-                        app.descending_sort = !app.descending_sort;
-                        sort_array(&mut app);
-                    }
                     _ => {}
                 }
             } else if app.current_screen == Screen::ModelInfo {
@@ -377,7 +399,11 @@ fn render(frame: &mut Frame, app: &mut App) {
         Screen::Models => {
             let layout = Layout::default()
                 .direction(Direction::Vertical)
-                .constraints(vec![Constraint::Percentage(100), Constraint::Length(3)])
+                .constraints(vec![
+                    Constraint::Percentage(100),
+                    Constraint::Length(4),
+                    Constraint::Length(3),
+                ])
                 .split(frame.area());
 
             frame.render_stateful_widget(
@@ -395,10 +421,29 @@ fn render(frame: &mut Frame, app: &mut App) {
             );
 
             frame.render_widget(
-                Paragraph::new(from_str("**↑** - select previous | **↓** - select next | **↵ Enter** - select model | **Ctrl+P** or **Esc** - return to chat | **I** - show model info | **S** - Cycle sort options: Date, Lab, Model | **D** - flip between descending and ascending sort"))
+                Paragraph::new(from_str("**↑** - select previous | **↓** - select next | **↵ Enter** - select model | **Ctrl+P** or **Esc** - return to chat | **Ctrl+N** - show model info | **Ctrl+S** - Cycle sort options: Date, Lab, Model | **Ctrl+D** - flip between descending and ascending sort"))
                     .block(Block::new().borders(Borders::ALL).title("Keybinds"))
                     .wrap(Wrap { trim: true }),
                 layout[1],
+            );
+
+            let sorts = format!(
+                "By {} / {}",
+                app.current_sort,
+                if app.descending_sort {
+                    "Descending"
+                } else {
+                    "Ascending"
+                }
+            );
+
+            frame.render_widget(
+                Paragraph::new(from_str(&sorts)).block(
+                    Block::new()
+                        .borders(Borders::ALL)
+                        .title("Sort type / Descending or Ascending"),
+                ),
+                layout[2],
             );
         }
         Screen::ModelInfo => {
@@ -430,18 +475,18 @@ fn render(frame: &mut Frame, app: &mut App) {
             };
 
             let basics = format!(
-                "# Basics \n
-                - **Name:** {} \n
-                - **ID:** {} \n
-                - **Released on:** {} \n
-                - **Description:** {} \n
-                - **Context length:** {} \n
-                ___ \n
-                # Pricing \n
-                - {:.3}$/{:.3}$ (In/Out per 1M tokens) \n
-                ___ \n
-                # Reasoning (coming soon!) \n
-                - **Supported efforts:** {} \n",
+"# Basics \n
+- **Name:** {} \n
+- **ID:** {} \n
+- **Released on:** {} \n
+- **Description:** {} \n
+- **Context length:** {} \n
+___ \n
+# Pricing \n
+- {:.3}$ / {:.3}$ (In/Out per 1M tokens) \n
+___ \n
+# Reasoning (coming soon!) \n
+- **Supported efforts:** {} \n",
                 info_about_model["name"].as_str().unwrap_or(""),
                 info_about_model["id"].as_str().unwrap_or(""),
                 chrono::DateTime::from_timestamp_secs(
@@ -513,8 +558,36 @@ fn sort_array(app: &mut App) {
 
         SortTypes::Maker => {
             // OKAY DOENST ACTUALLY SORT BY MODEL MAKER BUT IM TIRED :(
-            app.list_index
-                .sort_by(|a, b| app.model_list[*a].cmp(&app.model_list[*b]));
+            // app.list_index
+            //     .sort_by(|a, b| app.model_list[*a].cmp(&app.model_list[*b]));
+            // if !app.descending_sort {
+            //     app.list_index.reverse();
+            // }
+            app.list_index.sort_by(|a, b| {
+                let mut model1: &str = "";
+                let mut model2: &str = "";
+                let c = match app.model_list[*a].rsplit_once('/') {
+                    Some((prov, model)) => {
+                        model1 = model;
+                        prov
+                    }
+                    None => app.model_list[*a].as_str(),
+                };
+                let d = match app.model_list[*b].rsplit_once('/') {
+                    Some((prov, model)) => {
+                        model2 = model;
+                        prov
+                    }
+                    None => app.model_list[*b].as_str(),
+                };
+                if c != d {
+                    c.cmp(d)
+                } else if !(model1 == "") && !(model2 == "") {
+                    model1.cmp(model2)
+                } else {
+                    c.cmp(d)
+                }
+            });
             if !app.descending_sort {
                 app.list_index.reverse();
             }
@@ -662,9 +735,7 @@ model response json model:
 // # long term TODOs/plan
 
 // ## ez:
-// feature: model list sort - (ascending, descending; by lab name, by model name by recent (default))
 // feature: model list search
-// feature: benchmark results in the model info
 // bug: when a terminal window is too small the text gets cut off - fix or limit the terminal size (former the likelier fix that most harnesses do)
 
 // ## med:
